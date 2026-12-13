@@ -16,6 +16,14 @@ def _request(method, url, headers=None, json_body=None):
     return res.json() if res.content else None
 
 
+def ping() -> None:
+    """Cheapest real query (one id, one row). Counts as activity so Supabase's free tier
+    doesn't auto-pause the project after a week idle. Raises on any failure."""
+    url = f"{SUPABASE_URL}/rest/v1/ideas?select=id&limit=1"
+    res = requests.get(url, headers=supabase_service.headers(SUPABASE_SERVICE_KEY), timeout=5)
+    res.raise_for_status()
+
+
 def save_idea(raw_text: str, structured: dict) -> dict:
     url, body = supabase_service.save_idea_request(SUPABASE_URL, raw_text, structured)
     headers = supabase_service.headers(SUPABASE_SERVICE_KEY, {"Prefer": "return=representation"})

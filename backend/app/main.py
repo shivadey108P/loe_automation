@@ -3,6 +3,8 @@ Thin runner: wires HTTP routes to graphs/tools/services. No LLM, Supabase,
 or transcription logic lives here directly - test that stuff via the notebook.
 """
 
+import logging
+import time
 import uuid
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, UploadFile
@@ -34,9 +36,30 @@ MAX_AUDIO_BYTES = 25 * 1024 * 1024  # Whisper's own limit
 protected = APIRouter(dependencies=[Depends(require_user)])
 
 
+log = logging.getLogger("idea_vault")
+
+# /health also touches Supabase so its free tier sees regular activity (it auto-pauses a
+# project after ~a week idle). The result is cached so a public, unauthenticated endpoint
+# can't be used to hammer the database.
+DB_CHECK_TTL_SECONDS = 60
+_db_check = {"at": None, "ok": False}
+
+
 @app.get("/health")
-async def health():
-    return {"ok": True}
+def health():
+    # Plain `def`: FastAPI runs it in a threadpool, so the blocking DB call can't stall the loop.
+    now = time.monotonic()
+    if _db_check["at"] is None or now - _db_check["at"] >= DB_CHECK_TTL_SECONDS:
+        try:
+            supabase_tool.ping()
+            _db_check["ok"] = True
+        except Exception as exc:
+            _db_check["ok"] = False
+            log.warning("health: Supabase ping failed: %s", exc)
+        _db_check["at"] = now
+    # Always 200: the process is alive even if Supabase isn't. A failing status here would make
+    # a platform health check restart a perfectly good server. `db` carries the real answer.
+    return {"ok": True, "db": _db_check["ok"]}
 
 
 class CaptureTextBody(BaseModel):
